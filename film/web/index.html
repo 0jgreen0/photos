@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Film</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="rolls">
+  <header class="bar">
+    <h1><i>Film</i></h1>
+    <!-- The three steps, in order. Frames and Import open once the rolls are saved. -->
+    <nav class="steps">
+      <button id="toRolls" class="step"><i>1</i>Rolls</button>
+      <span class="chev">›</span>
+      <button id="toFrames" class="step" disabled><i>2</i>Frames</button>
+      <span class="chev">›</span>
+      <button id="toImport" class="step" disabled><i>3</i><span id="toImportName">Import</span></button>
+    </nav>
+    <!-- Scans dropped in as folders, or scans already in Photos. Each keeps its own rolls. -->
+    <div class="modes on-rolls" role="radiogroup" aria-label="Where the scans are">
+      <button id="modeScans" data-mode="scans" title="Folders of scans, copied in and imported">Folders</button>
+      <button id="modeLibrary" data-mode="library" title="Scans already in your Photos library, updated where they are">In Photos</button>
+    </div>
+    <div class="bar-right">
+      <button id="add" class="ghost on-rolls only-scans">Add folder…</button>
+      <button id="findScans" class="ghost on-rolls only-library">Find scans…</button>
+      <span id="placedCount" class="muted on-frames"></span>
+      <button id="zonesOpen" class="ghost on-frames" title="The time zones your library is in for these dates">Zones</button>
+      <button id="undo" class="ghost on-frames" disabled title="⌘Z">Undo</button>
+      <button id="tourOpen" class="ghost tour-open" title="Tour (?)">?</button>
+    </div>
+  </header>
+
+  <!-- ── 1 · Rolls ─────────────────────────────────────────────────────────── -->
+  <main id="rollsScreen" class="on-rolls">
+    <div class="drop only-scans" id="drop">
+      <h2>Drop folders of scans here</h2>
+      <p>One folder per roll — drop a trip's folder and each folder inside it becomes a roll.
+         They're copied in, so the originals are never changed.</p>
+      <button id="addEmpty" class="primary">Add folder…</button>
+    </div>
+    <div class="drop only-library" id="findEmpty">
+      <h2>Scans already in Photos</h2>
+      <p><i>Film</i> finds them by the scanner that made them. Nothing is copied: their dates,
+         zones and film are changed in Photos, where they are.</p>
+      <button id="findEmptyGo" class="primary">Find scans…</button>
+    </div>
+    <div id="rolls"></div>
+  </main>
+
+  <!-- ── 2 · Frames ────────────────────────────────────────────────────────── -->
+  <main id="framesScreen" class="on-frames" hidden>
+    <div class="lib-pane" id="libPane">
+      <span class="zoom pane-zoom" title="Library size (⌘− ⌘+ with the pointer over it)">
+        <button id="libZoomOut" class="ghost">−</button><button id="libZoomIn" class="ghost">+</button>
+      </span>
+      <section class="library" id="library"></section>
+    </div>
+    <div class="grip" id="grip" title="Drag to resize"></div>
+    <aside class="film-pane" id="filmPane">
+      <div class="film-head">
+        <h2>Film</h2><span id="filmCount" class="muted"></span>
+        <span class="zoom" title="Frame size (⌘− ⌘+ with the pointer over it)">
+          <button id="filmZoomOut" class="ghost">−</button><button id="filmZoomIn" class="ghost">+</button>
+        </span>
+      </div>
+      <div class="film" id="film"></div>
+    </aside>
+  </main>
+
+  <!-- ── 3 · Import ────────────────────────────────────────────────────────── -->
+  <main id="importScreen" class="on-import" hidden>
+    <section class="imp-frames" id="impFrames"></section>
+    <aside class="imp-side" id="impSide">
+      <div class="imp-head">
+        <h2>Album</h2>
+        <button id="albumRefresh" class="ghost only-scans" title="Refresh the list from Photos (R)">↻</button>
+        <button id="albumNew" class="ghost only-scans" title="New album or folder (N)">New…</button>
+      </div>
+      <input id="albumSearch" class="only-scans" type="text" placeholder="Find an album, or name a new one"
+             spellcheck="false" autocomplete="off">
+      <div class="album-list only-scans" id="albumList"></div>
+      <div class="imp-fixed only-library" id="impFixed">
+        <p class="album on"><span class="album-title" id="impFixedTitle"></span>
+          <span class="album-path muted" id="impFixedPath"></span></p>
+        <p class="muted">Each scan is replaced by a new copy with its camera, lens, ISO and date
+           in the file. The new copies go here as well as into the albums the old ones were in.</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="bar on-rolls">
+    <div class="summary" id="summary"></div>
+    <div class="bar-right">
+      <button id="continue" class="primary">Save &amp; continue →</button>
+    </div>
+  </footer>
+
+  <!-- What the keys do right now. It changes with what is selected. -->
+  <footer class="bar hud on-frames">
+    <div class="hud-what" id="hudWhat"></div>
+    <div class="step-chips" id="stepChips"></div>
+    <div class="hud-keys" id="hudKeys"></div>
+    <button id="writeDates" class="primary">Write dates…</button>
+  </footer>
+
+  <footer class="bar on-import">
+    <div class="summary" id="impSummary"></div>
+    <div class="bar-right">
+      <span class="imp-zoom" title="Frame size (⌘− ⌘+)"><span class="muted">Size</span>
+        <span class="zoom"><button id="impZoomOut" class="ghost">−</button><button id="impZoomIn" class="ghost">+</button></span>
+      </span>
+      <button id="impUnsent" class="link">Select what isn't in Photos yet</button>
+      <button id="importGo" class="primary" disabled>Import</button>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" popover="manual" hidden></div>
+  <div class="ghost-drag" id="ghost" hidden></div>
+
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lb-close" id="lbClose" title="Close (esc)">✕</button>
+    <button class="lb-step" id="lbPrev" title="Previous (←)">‹</button>
+    <figure><img id="lbImage" alt=""><figcaption id="lbCaption"></figcaption></figure>
+    <button class="lb-step" id="lbNext" title="Next (→)">›</button>
+    <div class="lb-tools" id="lbTools">
+      <button class="lb-turn" id="lbLeft" title="Turn anticlockwise (⇧⌘R)">↺</button>
+      <button class="lb-turn" id="lbRight" title="Turn clockwise (⌘R)">↻</button>
+    </div>
+  </div>
+
+  <dialog id="confirm">
+    <h2 id="confirmTitle"></h2>
+    <div id="confirmBody"></div>
+    <p class="warn" id="confirmWarn"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="ghost">Cancel</button>
+      <button value="go" class="primary" id="confirmGo"></button>
+    </form>
+  </dialog>
+
+  <!-- In Photos mode: the scans found in the library, a roll a row, to open. -->
+  <dialog id="scanPicker" class="picker-dialog">
+    <h2>Scans in your library</h2>
+    <p class="muted" id="scanPickerNote"></p>
+    <div class="scan-list" id="scanList"></div>
+    <div class="dialog-actions">
+      <span class="muted picker-count" id="scanPickerCount"></span>
+      <button type="button" class="ghost" id="scanPickerCancel">Cancel</button>
+      <button type="button" class="primary" id="scanPickerGo" disabled>Open</button>
+    </div>
+  </dialog>
+
+  <!-- Z on the Frames screen: the zone the selected frames were shot in. -->
+  <dialog id="zoneAsk">
+    <h2 id="zoneAskTitle"></h2>
+    <form method="dialog" id="zoneAskForm">
+      <label class="field zone wide">
+        <span>Time zone</span>
+        <input id="zoneAskInput" list="zoneNames" spellcheck="false" autocomplete="off" placeholder="e.g. Europe/Rome, or +02:00">
+        <small id="zoneAskNote">Leave it empty and they follow the frame before them on the roll.</small>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" id="zoneAskCancel">Cancel</button>
+        <button value="go" class="primary">Set</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Import: a new album or folder, made in Photos there and then. -->
+  <dialog id="makeAsk">
+    <h2>New in Photos</h2>
+    <form id="makeForm">
+      <div class="make-kinds">
+        <label><input type="radio" name="kind" value="album" checked> Album</label>
+        <label><input type="radio" name="kind" value="folder"> Folder</label>
+      </div>
+      <label class="field wide"><span>Name</span>
+        <input name="name" type="text" spellcheck="false" autocomplete="off"></label>
+      <label class="field wide"><span>Inside</span>
+        <select name="parent"></select></label>
+      <p class="make-note" id="makeNote"></p>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" id="makeCancel">Cancel</button>
+        <button type="submit" class="primary">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- The time zones the library is in for the rolls' dates, shown on arriving. -->
+  <dialog id="zones" class="zones-dialog">
+    <h2 id="zonesTitle"></h2>
+    <div id="zonesBody"></div>
+    <form method="dialog" class="dialog-actions">
+      <button value="ok" class="primary" id="zonesDone" autofocus>Done</button>
+    </form>
+  </dialog>
+
+  <!-- The walkthrough: one per screen, by itself the first time you reach it, and from ?
+       after that. -->
+  <div class="tour" id="tour" hidden>
+    <!-- Takes the clicks everywhere except the lit part, which stays usable. -->
+    <div class="tour-shade" id="tourShade"></div>
+    <div class="tour-spot" id="tourSpot"></div>
+    <div class="tour-card" id="tourCard" role="dialog" aria-labelledby="tourTitle">
+      <div class="tour-demo" id="tourDemo"></div>
+      <h2 id="tourTitle"></h2>
+      <p id="tourBody"></p>
+      <div class="tour-foot">
+        <span class="tour-dots" id="tourDots"></span>
+        <button id="tourSkip" class="ghost">Skip</button>
+        <button id="tourBack" class="ghost">Back</button>
+        <button id="tourNext" class="primary">Next</button>
+      </div>
+      <button id="tourOff" class="link">Turn off tours</button>
+    </div>
+  </div>
+
+  <datalist id="zoneNames"></datalist>
+  <script src="app.js"></script>
+  <script src="rolls.js"></script>
+  <script src="frames.js"></script>
+  <script src="zones.js"></script>
+  <script src="import.js"></script>
+  <script src="tour.js"></script>
+</body>
+</html>

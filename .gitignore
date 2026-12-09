@@ -1,0 +1,26 @@
+# The virtual environment: recreate it, don't carry it.
+.venv/
+
+# Built by `python film/make_app.py`, with this machine's paths compiled into its
+# launcher — it would be useless on anyone else's.
+Film.app/
+Import Film.app/
+Import Film 2.app/
+
+# Release builds (packaging/) are uploaded to GitHub Releases, not committed.
+build/
+dist/
+*.dmg
+*.zip
+
+# The superseded first version; it writes into scans in place, so it isn't published.
+archive/
+
+# Never commit credentials or logs.
+*.env
+.env*
+*.log
+
+__pycache__/
+*.py[cod]
+.DS_Store

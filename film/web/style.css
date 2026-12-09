@@ -1,0 +1,901 @@
+/* Film — a small darkroom. Photos carry the colour; the interface stays out of
+   it. Amber is film, blue is what you have selected, and nothing else is coloured. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f6f6f7;
+  --panel: #ffffff;
+  --sunken: #ececed;
+  --well: #2a2a2e;        /* behind a scan, so its own edges show */
+  --line: #d9d9dd;
+  --ink: #16161a;
+  --muted: #71717c;
+  --film: #d9620f;        /* safelight amber: a film frame */
+  --film-ink: #ffffff;
+  --select: #0a7cff;
+  --danger: #c4281c;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.08);
+  --radius: 10px;
+  --thumb: 92px;          /* a frame on the Rolls screen */
+  --tile: 104px;          /* a library photo — the zoom moves it */
+  --ftile: 84px;          /* a frame in the film strip — its own zoom */
+  --itile: 110px;         /* a frame on the Import screen */
+  --film-width: 300px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #18181b;
+    --panel: #212125;
+    --sunken: #131316;
+    --well: #0c0c0e;
+    --line: #34343a;
+    --ink: #f2f2f4;
+    --muted: #9a9aa5;
+    --film: #f5862e;
+    --film-ink: #1a1a1d;
+    --select: #3b9bff;
+    --danger: #f87171;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+  }
+}
+
+* { box-sizing: border-box; }
+/* A bare WKWebView brings the user-agent stylesheet, and <figure> defaults to a 40px side
+   margin — in a small grid cell that leaves nothing for the picture. */
+figure, figcaption, dialog { margin: 0; padding: 0; }
+dialog { margin: auto; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input { -webkit-user-select: text; user-select: text; }
+h1 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 13px; font-weight: 600; margin: 0; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); }
+kbd {
+  font: inherit;
+  font-size: 11px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+/* Only what belongs to the screen on show — and to the mode the window is in. */
+body:not([data-screen="rolls"]) .on-rolls,
+body:not([data-screen="frames"]) .on-frames,
+body:not([data-screen="import"]) .on-import { display: none !important; }
+body[data-mode="library"] .only-scans,
+body:not([data-mode="library"]) .only-library { display: none !important; }
+
+/* ── bars ─────────────────────────────────────────────────────────────────── */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: none;
+  min-height: 46px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+footer.bar { border-bottom: none; border-top: 1px solid var(--line); }
+.bar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+.steps { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+.steps .chev { color: var(--muted); }
+.step { border: none; background: none; color: var(--muted); padding: 4px 8px; font-weight: 500; }
+.step i {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-style: normal;
+  font-size: 11px;
+}
+.step.on { color: var(--ink); }
+.step.on i { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.step:disabled { opacity: 0.45; }
+
+/* Folders or In Photos: two buttons, one lit. */
+.modes { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; padding: 1px; margin-left: 8px; }
+.modes button { border: none; background: transparent; padding: 3px 10px; border-radius: 5px; color: var(--muted); }
+.modes button.on { background: var(--ink); color: var(--panel); }
+
+/* ── buttons ──────────────────────────────────────────────────────────────── */
+
+button {
+  font: inherit;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.primary { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+button.ghost { background: transparent; }
+button.link { border: none; background: none; padding: 0; color: var(--muted); font-weight: 400; text-decoration: underline dotted; }
+button.link:hover { color: var(--ink); }
+
+.zoom { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+.zoom button { border: none; padding: 2px 10px; font-size: 14px; line-height: 1.3; background: transparent; }
+
+/* ── 1 · Rolls ────────────────────────────────────────────────────────────── */
+
+#rollsScreen { flex: 1; overflow-y: auto; padding: 16px; }
+
+.drop {
+  max-width: 560px;
+  margin: 60px auto;
+  border: 2px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 44px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.drop h2 { font-size: 16px; color: var(--ink); margin-bottom: 6px; }
+.drop p { max-width: 380px; margin: 0 auto 16px; }
+body.dragging .drop, body.dragging #rolls { outline: 2px dashed var(--film); outline-offset: 4px; border-radius: var(--radius); }
+
+.roll {
+  max-width: 1400px;
+  margin: 0 auto 16px;
+  padding: 14px 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.roll-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.roll-head h2 { font-size: 14px; }
+.roll-head .meta { color: var(--muted); font-size: 12px; }
+.roll-head .actions { margin-left: auto; display: flex; gap: 14px; }
+
+.fields { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-bottom: 14px; align-items: flex-start; }
+.fields .group { display: flex; gap: 10px; flex-wrap: wrap; }
+.fields .group + .group { padding-left: 12px; border-left: 1px solid var(--line); }
+.field { display: flex; flex-direction: column; gap: 3px; width: 160px; }
+.field.narrow { width: 64px; }
+.field.date { width: 138px; }
+.field.zone { width: 190px; }
+.field > span {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.field input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 7px;
+  width: 100%;
+  height: 28px;
+}
+.field input:focus { outline: none; border-color: var(--select); }
+.field input::placeholder { color: var(--muted); opacity: 0.6; }
+/* An empty date field shows today in grey, which reads as an answer. Blank it until
+   it is focused or filled. */
+.field input[type="date"]:not(:focus):invalid::-webkit-datetime-edit { color: transparent; }
+.field small { font-size: 11px; color: var(--muted); min-height: 0; }
+.field.bad input { border-color: var(--danger); }
+.field.bad small { color: var(--danger); }
+.check-line { flex-basis: 100%; font-size: 12px; color: var(--muted); margin-top: -2px; }
+
+.frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb), 1fr)); gap: 6px; }
+.thumb {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  background: var(--well);
+  overflow: hidden;
+  cursor: pointer;
+}
+/* A square box with the whole scan inside it, so a quarter turn — shown straight away,
+   written on save — still fits without the grid moving. */
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transform: rotate(calc(var(--turn, 0) * 90deg));
+  transition: transform 0.18s ease;
+}
+.thumb.selected { box-shadow: 0 0 0 3px var(--select); }
+.thumb.turned::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--film);
+  box-shadow: 0 0 0 1.5px var(--well);
+}
+.thumb .turns { position: absolute; inset: auto 4px 4px; display: flex; justify-content: space-between; opacity: 0; transition: opacity 0.12s; }
+.thumb:hover .turns { opacity: 1; }
+.thumb .turns button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+}
+.thumb .turns button:hover { background: rgb(0 0 0 / 0.85); }
+
+.summary { color: var(--muted); font-variant-numeric: tabular-nums; }
+.summary b { color: var(--ink); font-weight: 600; }
+
+/* ── 2 · Frames ───────────────────────────────────────────────────────────── */
+
+#framesScreen { flex: 1; display: flex; min-height: 0; }
+
+.lib-pane { flex: 1; min-width: 0; position: relative; display: flex; }
+.library { flex: 1; min-width: 0; overflow-y: auto; background: var(--bg); position: relative; }
+/* The library's own size control, floating over the top right of the day headers. */
+.pane-zoom { position: absolute; top: 7px; right: 14px; z-index: 4; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.lib-note { margin: 12px 16px 0; color: var(--muted); font-size: 12px; }
+.lib-empty { margin: 80px auto; max-width: 420px; text-align: center; color: var(--muted); }
+
+/* Every day laid out for real. content-visibility would skip the offscreen ones, but
+   WebKit then scrolls to where it guessed a frame was rather than where it is. */
+.day { padding: 0 12px 14px; }
+.day-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 -12px 6px;
+  padding: 9px 14px 7px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  font-weight: 600;
+}
+.day-head .n { font-weight: 400; font-size: 12px; color: var(--muted); }
+/* The zone the day's photos are in — amber on a day it changes. */
+.day-head .dz { font-weight: 500; font-size: 12px; color: var(--muted); }
+.day-head .dz:empty { display: none; }
+.day-head .dz.moved { color: var(--film); font-weight: 600; }
+.day-head .n { margin-right: 92px; }
+.day-head .n b { color: var(--film); font-weight: 600; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); gap: 3px; }
+
+.tile {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--sunken);
+  scroll-margin: 48px 0 24px;
+}
+.tile img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.tile .when {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+.tile:hover .when { opacity: 1; }
+.when:empty { display: none; }
+.tile.lib.fav::before {
+  content: "♥";
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  color: #fff;
+  font-size: 12px;
+  text-shadow: 0 0 3px rgb(0 0 0 / 0.6);
+  z-index: 1;
+}
+.tile.lib.focus { outline: 3px solid var(--muted); outline-offset: -3px; }
+
+/* A frame among the library photos: the whole scan on a dark well, inside an amber
+   ring — never mistakable for a phone photo, and the time always showing, since it is
+   the thing you are adjusting. */
+.tile.frame { background: var(--well); cursor: grab; }
+.tile.frame img { object-fit: contain; }
+.tile.frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--film);
+  pointer-events: none;
+}
+/* Its time shows when pointed at, like a photo's: where it sits is what you read. */
+.tile.frame .when { background: var(--film); color: var(--film-ink); font-weight: 600; }
+
+/* Pinned: a solid amber badge and a heavier ring — the anchors the frames between them
+   were evened out from. */
+.pin {
+  display: none;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--film);
+  color: var(--film-ink);
+  place-items: center;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  z-index: 1;
+}
+.pin svg { width: 12px; height: 12px; }
+.tile.pinned .pin { display: grid; }
+.tile.frame.pinned::after { border-width: 4px; }
+/* Locked: a pin that moves alone. The padlock replaces the pin. */
+.lock { display: none; position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--ink); color: var(--film); place-items: center; box-shadow: 0 0 0 2px var(--film), 0 1px 3px rgb(0 0 0 / 0.4); z-index: 1; }
+.lock svg { width: 11px; height: 11px; }
+.tile.locked .pin { display: none; }
+.tile.locked .lock { display: grid; }
+
+/* Where a roll crosses into another zone: the first frame in it says which. */
+.zchip {
+  position: absolute;
+  left: 4px;
+  top: 25px;
+  max-width: calc(100% - 8px);
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--ink);
+  color: var(--bg);
+  pointer-events: none;
+  z-index: 1;
+}
+.zchip:empty { display: none; }
+.tile:not(.out) .zchip { top: 4px; }
+
+/* Earlier than a frame shot before it on the same roll — usually a frame dropped beside
+   the wrong photo. */
+.late {
+  display: none;
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  z-index: 1;
+}
+.tile.out .late { display: block; }
+
+/* No z-index here or on .target: with every tile its own layer, a stacking change on one
+   made WebKit re-sort thousands of them — a sixth of a second a click on a big library. */
+.tile.selected { outline: 3px solid var(--select); outline-offset: -3px; }
+.tile.frame.selected::after { inset: 3px; }
+/* The library photo a drop is measured from, while the arrows can still move it. */
+.tile.anchor { outline: 3px dashed var(--select); outline-offset: -3px; }
+.tile.target { outline: 3px solid var(--film); outline-offset: -3px; }
+.tile.target::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--film) 22%, transparent);
+  z-index: 1;
+}
+/* The side the frames will land on: a bar down that edge, over the tint. */
+.tile.target.drop-before::before {
+  background: linear-gradient(to right, var(--film) 0 6px, color-mix(in srgb, var(--film) 22%, transparent) 6px 50%, transparent 50%);
+}
+.tile.target.drop-after::before {
+  background: linear-gradient(to left, var(--film) 0 6px, color-mix(in srgb, var(--film) 22%, transparent) 6px 50%, transparent 50%);
+}
+
+/* ── the film strip ── */
+
+.grip { flex: none; width: 0; position: relative; z-index: 5; cursor: col-resize; }
+.grip::before { content: ""; position: absolute; inset: 0 -5px 0 -4px; }
+.grip:hover::before, body.resizing .grip::before { background: color-mix(in srgb, var(--select) 40%, transparent); }
+body.resizing { cursor: col-resize; }
+body.resizing * { pointer-events: none; }
+
+.film-pane {
+  flex: none;
+  width: var(--film-width);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.film-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 7px; border-bottom: 1px solid var(--line); }
+.film-head #filmCount { font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+.film { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+.strip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ftile), 1fr)); gap: 4px; }
+.film .tile { background: var(--well); border-radius: 4px; cursor: pointer; }
+.film .tile img { object-fit: contain; }
+/* Placed: still here, so the strip stays the whole roll in order, but greyed back. */
+.film .tile.placed img { opacity: 0.3; filter: grayscale(0.6); }
+.film .tile.placed .when { opacity: 1; background: none; color: #fff; left: 0; right: 0; bottom: 2px; text-align: center; font-size: 10px; }
+.film .tile.selected { outline-offset: -3px; }
+.film-pane.unplace-target { box-shadow: inset 0 0 0 3px var(--film); }
+.film-pane.unplace-target .strip-grid::before {
+  content: "Drop here to take them back out";
+  grid-column: 1 / -1;
+  padding: 6px;
+  text-align: center;
+  color: var(--film);
+  font-weight: 600;
+}
+
+/* What is being carried: up to three frames, stacked, and how many. */
+.ghost-drag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  width: 70px;
+  height: 70px;
+  pointer-events: none;
+}
+.ghost-drag img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--well);
+  border: 2px solid var(--film);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}
+.ghost-drag img:nth-child(2) { transform: translate(5px, 5px) rotate(4deg); z-index: -1; }
+.ghost-drag img:nth-child(3) { transform: translate(10px, 9px) rotate(8deg); z-index: -2; }
+.ghost-drag .count {
+  position: absolute;
+  right: -10px;
+  top: -10px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--select);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+body.carrying, body.carrying * { cursor: grabbing !important; }
+
+/* ── the HUD: what the keys do now ── */
+
+.hud { gap: 14px; flex-wrap: nowrap; }
+.hud-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.hud-what b { font-weight: 600; }
+.hud-what .typed {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--select);
+  color: #fff;
+  font-weight: 600;
+}
+.hud-keys { color: var(--muted); font-size: 12px; max-width: 46%; text-align: right; line-height: 1.7; }
+.hud-keys kbd { margin: 0 1px; }
+.step-chips { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; padding: 1px; }
+.step-chips button {
+  border: none;
+  background: transparent;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.step-chips button.on { background: var(--ink); color: var(--panel); }
+.step-chips:has(button:disabled) { opacity: 0.5; }
+
+/* ── overlays ─────────────────────────────────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  inset: auto auto 64px 50%;
+  margin: 0;
+  border: 0;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(640px, 80%);
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  z-index: 70;
+  white-space: pre-line;
+  cursor: pointer;
+}
+
+dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  width: min(480px, 90vw);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+dialog h2 { font-size: 15px; margin-bottom: 10px; }
+#confirmBody p { margin: 0 0 8px; }
+#confirmBody ul { margin: 0 0 8px; padding-left: 18px; }
+#confirmBody li { margin-bottom: 2px; }
+.warn { color: var(--danger); font-size: 12px; margin-top: 4px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.88);
+}
+.lightbox figure { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; min-height: 0; }
+.lightbox img {
+  max-width: calc(100vw - 140px);
+  max-height: calc(100vh - 100px);
+  object-fit: contain;
+  border-radius: 3px;
+  transform: rotate(calc(var(--turn, 0) * 90deg));
+  transition: transform 0.18s ease;
+}
+/* Turned a quarter, its width is the screen's height. */
+.lightbox img.sideways { max-width: calc(100vh - 100px); max-height: calc(100vw - 140px); }
+.lightbox figcaption { color: #e8e8ec; font-variant-numeric: tabular-nums; }
+.lb-step, .lb-close, .lb-turn {
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  color: #f2f2f4;
+  padding: 0;
+}
+.lb-step { width: 40px; height: 40px; font-size: 24px; line-height: 1; }
+.lb-close { position: absolute; top: 16px; right: 16px; width: 32px; height: 32px; }
+.lb-tools { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 8px; }
+.lb-turn { width: 36px; height: 36px; font-size: 17px; }
+.lb-step:hover:not(:disabled), .lb-close:hover, .lb-turn:hover { background: rgb(255 255 255 / 0.2); }
+.lb-step:disabled { opacity: 0.2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb img, .lightbox img { transition: none; }
+}
+
+/* ── 3 · Import ───────────────────────────────────────────────────────────── */
+
+#importScreen { flex: 1; display: flex; min-height: 0; }
+.imp-frames { flex: 1; min-width: 0; overflow-y: auto; padding: 4px 16px 16px; }
+.imp-roll { margin-top: 10px; }
+.imp-roll-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 -16px 6px;
+  padding: 9px 16px 7px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  font-weight: 600;
+}
+.imp-roll-head .muted { font-weight: 400; font-size: 12px; }
+.imp-roll-head .link { margin-left: auto; font-size: 12px; }
+.imp-flag { font-weight: 500; font-size: 12px; color: var(--film); }
+.imp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--itile), 1fr)); gap: 4px; }
+.tile.imp { background: var(--well); border-radius: 4px; cursor: pointer; }
+.tile.imp img { object-fit: contain; }
+.tile.imp .when { opacity: 1; font-size: 10px; }
+.tile.imp.sent img { opacity: 0.55; }
+.sent-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.imp-side {
+  flex: none;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  min-height: 0;
+}
+.imp-head { display: flex; align-items: center; gap: 8px; }
+.imp-head h2 { margin-right: auto; }
+.imp-zoom { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin-right: 8px; }
+#makeForm { display: flex; flex-direction: column; gap: 10px; }
+.make-kinds { display: flex; gap: 16px; }
+.make-kinds label { display: flex; gap: 6px; align-items: center; }
+#makeForm select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  height: 30px;
+  padding: 0 6px;
+}
+.make-note { font-size: 12px; color: var(--muted); }
+.make-note:empty { display: none; }
+.make-note.failed { color: var(--film); font-weight: 500; }
+#albumSearch {
+  font: inherit;
+  color: var(--ink);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  height: 30px;
+}
+#albumSearch:focus { outline: none; border-color: var(--select); }
+.album-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; }
+.album {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.album:hover:not(:disabled) { background: var(--sunken); }
+.album.hl { background: var(--sunken); }
+.album.on { background: var(--select); color: #fff; }
+.album.on .muted { color: rgb(255 255 255 / 0.8); }
+.album-title { font-weight: 500; }
+.album-path { font-size: 11px; font-weight: 400; }
+.album.new .album-title { font-weight: 600; }
+.album-empty { padding: 6px 8px; }
+/* In Photos: the one album, fixed. */
+.imp-fixed { display: flex; flex-direction: column; gap: 8px; margin: 0 -4px; }
+.imp-fixed .album { margin: 0; }
+.imp-fixed > p.muted { padding: 0 8px; font-size: 12px; }
+
+/* ── In Photos: the scans found in the library ─────────────────────────────── */
+
+.picker-dialog { width: min(820px, 94vw); max-height: 86vh; }
+.picker-dialog[open] { display: flex; flex-direction: column; }
+.picker-dialog h2 { margin-bottom: 4px; }
+.scan-list { overflow-y: auto; min-height: 0; margin: 8px -22px 0; padding: 0 22px; display: flex; flex-direction: column; gap: 4px; }
+.scan-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.scan-row:hover { border-color: var(--muted); }
+.scan-row.on { border-color: var(--select); box-shadow: inset 3px 0 0 var(--select); }
+.scan-row.open { opacity: 0.55; cursor: default; }
+.scan-thumbs { display: flex; gap: 2px; flex: none; width: 300px; overflow: hidden; }
+.scan-thumbs img { width: 36px; height: 36px; object-fit: cover; border-radius: 3px; background: var(--well); }
+.scan-text { display: flex; flex-direction: column; min-width: 0; }
+.scan-flag { color: var(--film); font-weight: 500; font-size: 12px; }
+.picker-count { margin-right: auto; align-self: center; }
+
+/* ── dialogs: a zone by hand, and the library's zones ─────────────────────── */
+
+.field.wide { width: 100%; }
+#zoneAsk small { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+.zones-dialog { width: min(760px, 92vw); max-height: 86vh; }
+.zones-dialog[open] { display: flex; flex-direction: column; }
+#zonesBody { overflow-y: auto; min-height: 0; margin: 0 -22px; padding: 0 22px; }
+#zonesBody > p { color: var(--muted); }
+.zruns { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
+.zrun { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.zrun.flagged { border-color: var(--film); box-shadow: inset 3px 0 0 var(--film); }
+.zrun-head { font-size: 12px; margin-bottom: 4px; }
+.zgroup {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 5px 0;
+}
+.zgroup + .zgroup { border-top: 1px dashed var(--line); }
+.zgroup.odd .zrun-text b { color: var(--film); }
+.zrun-thumbs { display: flex; gap: 2px; }
+.zrun-thumbs img { width: 34px; height: 34px; object-fit: cover; border-radius: 3px; background: var(--sunken); }
+.zrun-text { min-width: 0; font-size: 12px; }
+.zrun-text b { font-size: 13px; }
+.zrun-note { color: var(--film); font-weight: 500; margin-top: 1px; }
+.zedit { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.zedit .field { width: 260px; }
+.choice { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.choice b { color: var(--ink); font-weight: 600; }
+.zexample { display: block; color: var(--ink); margin-top: 1px; }
+.zexample:empty { display: none; }
+.zedit-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.zedit-status { margin-right: auto; font-size: 12px; }
+.zedit-status.failed { color: var(--film); font-weight: 500; }
+.zchecks { margin: 0 0 10px; padding-left: 18px; font-size: 12px; }
+.zchecks li { margin-bottom: 4px; }
+.zchecks li.disagrees { color: var(--film); }
+.zchecks .link { margin-left: 6px; color: var(--ink); }
+
+/* ── the walkthrough ──────────────────────────────────────────────────────── */
+
+/* A card that walks from one part of the window to the next. The real control is lit
+   through a hole in the dimming when it is on screen; the drags are also acted out in
+   miniature on the card. */
+button.tour-open { width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+
+/* Only the shade and the card take the mouse. The shade has a hole cut where the spot
+   is, so the control being explained can be used then and there. */
+.tour { --dim: rgb(0 0 0 / 0.45); position: fixed; inset: 0; z-index: 80; pointer-events: none; }
+@media (prefers-color-scheme: dark) { .tour { --dim: rgb(0 0 0 / 0.62); } }
+.tour-shade { position: fixed; inset: 0; background: var(--dim); pointer-events: auto; }
+.tour.aimed .tour-shade { background: transparent; }
+.tour-spot {
+  position: fixed;
+  display: none;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 2px var(--film), 0 0 0 9999px var(--dim);
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease;
+  pointer-events: none;
+}
+.tour.aimed .tour-spot { display: block; }
+
+.tour-card {
+  position: fixed;
+  width: 350px;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.35);
+  transition: left 0.25s ease, top 0.25s ease;
+  pointer-events: auto;
+}
+.tour-card h2 { font-size: 15px; letter-spacing: -0.01em; margin-bottom: 6px; }
+.tour-card p { color: var(--muted); margin-bottom: 14px; }
+.tour-card p b { color: var(--ink); font-weight: 600; }
+.tour-card kbd { background: var(--sunken); }
+.tour-foot { display: flex; align-items: center; gap: 6px; }
+#tourOff { font-size: 12px; margin-top: 10px; }
+.tour-dots { display: flex; gap: 5px; margin-right: auto; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.tour-dots i.on { background: var(--film); }
+
+/* ── the demos: the window in miniature ── */
+
+.tour-demo {
+  position: relative;
+  height: 132px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+  font-size: 10px;
+  color: var(--muted);
+}
+.tour-demo i { display: block; border-radius: 3px; background: linear-gradient(135deg, #b9ad9c, #8d8272); }
+.tour-demo .p1 { background: linear-gradient(135deg, #f4c27a, #d9734a); }
+.tour-demo .p2 { background: linear-gradient(135deg, #8fc1d9, #3d7ea6); }
+.tour-demo .p3 { background: linear-gradient(135deg, #e7d58c, #7aa35a); }
+.tour-demo .p4 { background: linear-gradient(135deg, #d9a0b8, #8a5a8f); }
+.d-cursor { position: absolute; width: 12px; height: 18px; fill: var(--ink); stroke: var(--panel); stroke-width: 1; }
+.tour-demo * { animation-duration: 5s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.tour-demo .d-at { position: absolute; width: 34px; height: 34px; }
+
+/* A frame carried from the strip onto a library photo, and landing after it. */
+.d-library { position: absolute; left: 0; top: 0; bottom: 0; width: 186px; }
+.d-strip { position: absolute; right: 0; top: 0; bottom: 0; width: 100px; background: var(--panel); border-left: 1px solid var(--line); }
+.d-strip .d-at { width: 30px; height: 30px; background: #2a2a2e; border: 2px solid transparent; }
+.d-strip .d-picked { animation-name: d-picked; }
+@keyframes d-picked { 0%, 8% { border-color: transparent; } 12%, 70% { border-color: var(--select); } 76%, 100% { border-color: transparent; opacity: 0.4; } }
+.d-library .d-hit { animation-name: d-hit; }
+@keyframes d-hit { 0%, 44% { box-shadow: none; } 48%, 60% { box-shadow: 0 0 0 3px var(--film); } 66%, 100% { box-shadow: none; } }
+.d-library .d-landed { background: #2a2a2e; box-shadow: inset 0 0 0 2px var(--film); opacity: 0; animation-name: d-landed; }
+@keyframes d-landed { 0%, 60% { opacity: 0; transform: translateX(0); } 66%, 92% { opacity: 1; transform: translateX(40px); } 100% { opacity: 0; transform: translateX(40px); } }
+.d-ghost { position: absolute; left: 0; top: 0; opacity: 0; animation-name: d-ghost; }
+.d-ghost i { width: 26px; height: 26px; background: #2a2a2e; border: 2px solid var(--film); }
+.d-ghost .d-cursor { left: 14px; top: 14px; }
+@keyframes d-ghost {
+  0%, 12% { opacity: 0; transform: translate(304px, 52px); }
+  16% { opacity: 1; transform: translate(304px, 52px); }
+  46% { opacity: 1; transform: translate(98px, 56px); }
+  58% { opacity: 1; transform: translate(98px, 56px) scale(0.9); }
+  62%, 100% { opacity: 0; transform: translate(98px, 56px) scale(0.9); }
+}
+
+/* Two pins and the frames between them: one pin moves, they stretch to follow. */
+.d-line { position: absolute; left: 16px; right: 16px; top: 66px; height: 2px; background: var(--line); }
+.tour-demo .d-frame { position: absolute; top: 50px; width: 28px; height: 34px; background: #2a2a2e; box-shadow: inset 0 0 0 2px var(--film); }
+.d-pin-a { left: 16px; }
+.d-pin-b { left: 176px; animation-name: d-pin-b; box-shadow: inset 0 0 0 4px var(--film) !important; }
+.d-pin-a { box-shadow: inset 0 0 0 4px var(--film) !important; }
+@keyframes d-pin-b { 0%, 20% { left: 176px; } 55%, 80% { left: 296px; } 100% { left: 176px; } }
+.d-mid { left: calc(16px + var(--n) * 32px); animation-name: d-mid; }
+@keyframes d-mid {
+  0%, 20% { left: calc(16px + var(--n) * 32px); }
+  55%, 80% { left: calc(16px + var(--n) * 56px); }
+  100% { left: calc(16px + var(--n) * 32px); }
+}
+.d-pinmark { position: absolute; top: 44px; width: 12px; height: 12px; border-radius: 50%; background: var(--film); }
+.d-pm-a { left: 38px; }
+.d-pm-b { left: 198px; animation-name: d-pm-b; }
+@keyframes d-pm-b { 0%, 20% { left: 198px; } 55%, 80% { left: 318px; } 100% { left: 198px; } }
+.d-label { position: absolute; top: 92px; font-size: 10px; color: var(--muted); }
+.d-label-b { left: 176px; animation-name: d-label-b; }
+@keyframes d-label-b { 0%, 20% { left: 168px; } 55%, 80% { left: 250px; } 100% { left: 168px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-demo * { animation: none !important; }
+}
