@@ -1,0 +1,24 @@
+# Copy to .github/workflows/notify.yml in the PRIVATE feedback repo (0jgreen0/film-feedback).
+#
+# The website's feedback form files each submission as an issue using the owner's own
+# token, and GitHub does not notify you about things you did yourself. This workflow makes
+# the Actions bot comment with an @mention, which does.
+name: Notify owner of new feedback
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment with an @mention
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: gh issue comment "$NUMBER" --repo "$REPO" --body "@0jgreen0 new feedback"

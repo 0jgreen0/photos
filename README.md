@@ -233,7 +233,9 @@ Try one roll first, and have a backup.
 
 macOS asks for each of these once, for Film.app:
 
-- **Documents folder** — the project lives there. Say yes, or the window won't open.
+- **Documents folder** — only for the app built from source with `make_app.py`, whose
+  project lives there. Say yes, or the window won't open. The downloadable app doesn't
+  ask.
 - **Full Disk Access** (System Settings → Privacy & Security → Full Disk Access → + →
   Film.app) — to read the Photos library. Everything else works without it.
 - **Automation → Photos** — the first import or update. Photos does the work; *Film* asks
@@ -243,6 +245,10 @@ macOS asks for each of these once, for Film.app:
 
 Opened from the Dock, *Film* writes everything it would have printed to
 `~/Library/Logs/Film.log`.
+
+The downloadable app isn't signed by Apple, so macOS also blocks its first launch until
+you click **Open Anyway** in System Settings → Privacy & Security, and may ask for the
+permissions above again after an update.
 
 ---
 
