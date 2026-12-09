@@ -1,0 +1,12 @@
+# What the release build installs. Same as ../requirements.txt, except HEIC decoding comes
+# from pi-heif (libheif + libde265, no x265 encoder, which is GPL) and PyInstaller is added.
+pywebview==6.2.1
+Pillow==13.0.0
+pi-heif
+osxphotos==0.77.2
+pyobjc-framework-Cocoa==12.2.2
+pyobjc-framework-Photos==12.2.2
+pyobjc-framework-Quartz==12.2.2
+pyobjc-framework-Vision==12.2.2
+pyobjc-framework-WebKit==12.2.2
+pyinstaller

@@ -53,6 +53,21 @@ REPLACED = (PROJECT / "Import Film.app", PROJECT / "Import Film 2.app")
 # none of the four directories a windowed launch is given.
 TOOL_PATH = "/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
 
+# What macOS says when Film first asks for something. Shared with the packaged build
+# (packaging/film.spec), so the two apps ask in the same words.
+PERMISSION_TEXT = {
+    # It reads the Photos library, which lives under ~/Pictures, and — when you ask —
+    # puts library photos in another time zone, or deletes scans it has replaced.
+    "NSPhotoLibraryUsageDescription":
+        "Film shows the photos you took around the days a roll was shot, so you can "
+        "date its frames against them. When you ask, it changes photos' time zones "
+        "and deletes scans it has replaced with dated copies.",
+    # Importing and updating are Photos' own jobs: Film asks it to, by Apple Event.
+    "NSAppleEventsUsageDescription":
+        "Film asks Photos to import your dated scans into the album you choose, and to "
+        "update scans already in your library.",
+}
+
 # The safelight amber the window uses for anything pinned, and its dark ground.
 AMBER = (242, 115, 22)
 INK = (26, 26, 29)
@@ -246,16 +261,7 @@ def build() -> Path:
         "CFBundleVersion": "1",
         "LSMinimumSystemVersion": "11.0",
         "NSHighResolutionCapable": True,
-        # It reads the Photos library, which lives under ~/Pictures, and — when you ask —
-        # puts library photos in another time zone, or deletes scans it has replaced.
-        "NSPhotoLibraryUsageDescription":
-            "Film shows the photos you took around the days a roll was shot, so you can "
-            "date its frames against them. When you ask, it changes photos' time zones "
-            "and deletes scans it has replaced with dated copies.",
-        # Importing and updating are Photos' own jobs: Film asks it to, by Apple Event.
-        "NSAppleEventsUsageDescription":
-            "Film asks Photos to import your dated scans into the album you choose, and to "
-            "update scans already in your library.",
+        **PERMISSION_TEXT,
     }))
 
     # An ad-hoc signature is enough to give the bundle a stable identity, which is what

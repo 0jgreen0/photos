@@ -418,6 +418,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("toFrames").addEventListener("click", () => go("frames"));
   $("toImport").addEventListener("click", () => go("import"));
   $("tourOpen").addEventListener("click", () => openTour(tourFor(screen)));
+  $("feedbackOpen").addEventListener("click", () => api().open_feedback());
   window.addEventListener("pointermove", (event) => { pointer.x = event.clientX; pointer.y = event.clientY; }, true);
 
   $("toast").addEventListener("click", () => { $("toast").hidden = true; });

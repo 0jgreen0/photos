@@ -24,3 +24,6 @@ archive/
 __pycache__/
 *.py[cod]
 .DS_Store
+
+# Downloaded build inputs.
+packaging/cache/

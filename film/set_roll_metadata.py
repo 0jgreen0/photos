@@ -202,8 +202,22 @@ def ask_yes(prompt: str, default_yes: bool = True) -> bool:
 TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/sw/bin")
 
 
+def bundled_tool(name: str) -> str | None:
+    """A tool shipped inside the packaged app (Film.app/Contents/Resources/<name>/<name>).
+    PyInstaller sets sys._MEIPASS to where it unpacked the app's files."""
+    base = getattr(sys, "_MEIPASS", None)
+    if not base:
+        return None
+    candidate = Path(base) / name / name
+    return str(candidate) if candidate.is_file() and os.access(candidate, os.X_OK) else None
+
+
 def find_tool(name: str) -> str | None:
-    """Locate a command-line tool whether or not PATH has been set up for us."""
+    """Locate a command-line tool whether or not PATH has been set up for us. The copy
+    inside the packaged app wins: it is the version the app was tested with."""
+    shipped = bundled_tool(name)
+    if shipped:
+        return shipped
     found = shutil.which(name)
     if found:
         return found

@@ -79,9 +79,15 @@ def require_vision() -> None:
 
 try:
     import pillow_heif
-    pillow_heif.register_heif_opener()
 except ImportError:
-    pillow_heif = None
+    try:
+        # The packaged app ships pi-heif, which decodes HEIC but has no encoder (and so
+        # none of the GPL code an encoder needs). It registers the same way.
+        import pi_heif as pillow_heif
+    except ImportError:
+        pillow_heif = None
+if pillow_heif is not None:
+    pillow_heif.register_heif_opener()
 
 # EXIF Orientation values, as the tag defines them. 6 = "rotate 90° CW to display".
 # Verified against Vision: a frame whose faces read at roll +90° needs 6.

@@ -201,7 +201,10 @@ def _render_with_pillow(src: Path, dest: Path, max_px: int) -> bool:
     try:
         from PIL import Image, ImageOps
         try:
-            import pillow_heif
+            try:
+                import pillow_heif
+            except ImportError:
+                import pi_heif as pillow_heif      # the packaged app's decode-only build
             pillow_heif.register_heif_opener()
         except ImportError:
             pass

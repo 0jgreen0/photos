@@ -39,6 +39,27 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 
+FROZEN = bool(getattr(sys, "frozen", False))            # inside the packaged app
+
+
+def run_helper(argv: list[str]) -> int:
+    """The two jobs Film runs in a child process, when the child has to be the packaged
+    app itself (there is no separate Python to point at). photos_app._helper_command
+    builds the command line; the child gets here before any window code is imported."""
+    flag, *rest = argv
+    if flag == "--run-osxphotos":
+        from osxphotos.cli.cli import cli_main
+        sys.argv = ["osxphotos", *rest]
+        cli_main()
+        return 0
+    import photos_app
+    return photos_app._delete_child(rest[0])
+
+
+if __name__ == "__main__" and FROZEN and len(sys.argv) > 2 \
+        and sys.argv[1] in ("--run-osxphotos", "--delete-photos"):
+    sys.exit(run_helper(sys.argv[1:]))
+
 import webview
 
 # `python film` puts this folder on the path; `python film/__main__.py` and the app's
@@ -48,6 +69,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import photos_app
+from version import FEEDBACK_URL, VERSION
 import set_roll_metadata as engine
 import timeline
 from library_context import LibraryUnavailable, PhotoLibrary, ScanGroup, group_scans
@@ -1640,6 +1662,16 @@ class Api:
     def zones(self) -> list[str]:
         return timeline.ZONE_NAMES
 
+    def open_feedback(self) -> None:
+        """Open the feedback form in the browser. Only the version of Film and of macOS
+        go along, in the address — no paths, file names or log lines — so the form can
+        say what it was filed from without anyone having to look it up."""
+        import platform
+        import urllib.parse
+        import webbrowser
+        query = urllib.parse.urlencode({"v": VERSION, "os": platform.mac_ver()[0]})
+        webbrowser.open(f"{FEEDBACK_URL}?{query}")
+
 
 def _summary(gear: dict[str, str]) -> list[str]:
     """A roll's camera, lens, film and ISO, to show in a line."""
@@ -1715,14 +1747,41 @@ def _alert(message: str) -> None:
     subprocess.run(["osascript", "-e", script], capture_output=True)
 
 
+def _log_to_file() -> None:
+    """Opened from the Dock there is no terminal, and exiftool's complaints are worth
+    keeping — so everything printed lands in ~/Library/Logs/Film.log. (The source-built
+    app's launcher does the same in C; the packaged app has no such launcher.)"""
+    try:
+        path = Path.home() / "Library" / "Logs" / "Film.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        os.dup2(fd, 1)
+        os.dup2(fd, 2)
+        if fd > 2:
+            os.close(fd)
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.reconfigure(line_buffering=True)
+    except (OSError, AttributeError, ValueError):
+        pass                    # no log is better than no window
+
+
 def main() -> int:
-    windowed = bool(os.environ.get("IMPORT_FILM_WINDOWED"))
+    windowed = FROZEN or bool(os.environ.get("IMPORT_FILM_WINDOWED"))
+    if FROZEN:
+        _log_to_file()
+        print(f"Film {VERSION} starting", file=sys.stderr, flush=True)
     if engine.find_tool("exiftool") is None:
         print(engine.EXIFTOOL_MISSING, file=sys.stderr)
         if windowed:
-            _alert("exiftool isn't installed, and Film can't read or write a single "
-                   "date without it.\n\nInstall it with:\n    brew install exiftool\n\n"
-                   "then open Film again.")
+            if FROZEN:
+                _alert("The copy of exiftool that comes inside Film is missing, so the app "
+                       "is damaged.\n\nDownload Film again from its release page, replace "
+                       "this copy, and open it again.")
+            else:
+                _alert("exiftool isn't installed, and Film can't read or write a single "
+                       "date without it.\n\nInstall it with:\n    brew install exiftool\n\n"
+                       "then open Film again.")
         return 1
 
     api = Api()

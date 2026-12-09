@@ -37,6 +37,19 @@ import tempfile
 import time
 from pathlib import Path
 
+def _helper_command(job: str) -> list[str]:
+    """The command prefix for the two jobs Film runs in a child process: "osxphotos" (the
+    osxphotos command line, which the caller extends) and "delete" (the PhotoKit delete,
+    which takes a listing file). From source that is this Python; in the packaged app
+    `sys.executable` is the app itself, so it is asked, by flag, to do the job and exit
+    (see run_helper in __main__.py)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, {"osxphotos": "--run-osxphotos", "delete": "--delete-photos"}[job]]
+    if job == "osxphotos":
+        return [sys.executable, "-m", "osxphotos"]
+    return [sys.executable, str(Path(__file__).resolve()), "delete"]
+
+
 # Photos' scripting ids are the database's UUIDs with a suffix that says what they are.
 ALBUM_ID = "{}/L0/040"
 FOLDER_ID = "{}/L0/020"
@@ -322,7 +335,7 @@ def set_zone(uuids: list[str], zone: str, keep_clock: bool) -> None:
     ready()
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as listing:
         listing.write("\n".join(uuids) + "\n")
-    command = [sys.executable, "-m", "osxphotos", "timewarp", "--timezone", zone, "--force",
+    command = [*_helper_command("osxphotos"), "timewarp", "--timezone", zone, "--force",
                "--verbose", "--uuid-from-file", listing.name]
     if keep_clock:
         command.append("--match-time")
@@ -408,9 +421,8 @@ def delete(uuids: list[str]) -> int:
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as listing:
         json.dump(uuids, listing)
     try:
-        done = subprocess.run([sys.executable, str(Path(__file__).resolve()), "delete",
-                               listing.name], capture_output=True, text=True,
-                              timeout=DELETE_SECONDS)
+        done = subprocess.run([*_helper_command("delete"), listing.name],
+                              capture_output=True, text=True, timeout=DELETE_SECONDS)
     except subprocess.TimeoutExpired as exc:
         raise PhotosRefused("Photos' question about deleting them went unanswered.") from exc
     finally:
