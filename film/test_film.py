@@ -491,6 +491,19 @@ class TestInPhotos(unittest.TestCase):
         self.assertIn("U3", api._fetch_failed)
 
 
+class SlotLayout(unittest.TestCase):
+    """Photos' thumbnail table: the picture's size is two 16-bit numbers in the trailer, not
+    one 32-bit number — the wrong reading made every slot look empty."""
+
+    def test_a_slot_reports_its_picture_size(self):
+        from thumbs import TRAILER, slot_dimensions
+        side = 120
+        stamp, unknown, format_number = bytes(16), bytes(4), (2).to_bytes(4, "little")
+        raw = bytes(side * side) + stamp + (120).to_bytes(2, "little") + (68).to_bytes(2, "little") + unknown + format_number
+        self.assertEqual(len(raw), side * side + TRAILER)
+        self.assertEqual(slot_dimensions(raw), (120, 68))
+
+
 class ThumbnailFallback(unittest.TestCase):
     """A photo whose file won't render is shown with Photos' own picture of it, not left blank."""
 

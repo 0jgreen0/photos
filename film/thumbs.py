@@ -150,8 +150,8 @@ class TableSlot:
     """One photo's picture in Photos' own thumbnail table — for a photo with no file here.
 
     A slot is `size` bytes: BC7 blocks for the picture, then a 16-byte stamp that changes
-    whenever Photos redraws the slot, then the width and height (little-endian), then four
-    zero bytes. The largest table this library has is 120 pixels on the long side: small,
+    whenever Photos redraws the slot, then the width and height as 16-bit little-endian
+    numbers, then a four-byte format number (2 in the libraries seen so far). The largest table this library has is 120 pixels on the long side: small,
     but a photo you took is recognisable at that, and it costs no download."""
     table: Path
     index: int
@@ -178,7 +178,9 @@ def _read_slot(slot: TableSlot) -> bytes | None:
 
 
 def slot_dimensions(raw: bytes) -> tuple[int, int]:
-    return struct.unpack_from("<II", raw, len(raw) - 12)
+    """Width and height of the picture in a slot: two little-endian 16-bit numbers, 12 bytes
+    from the slot's end (the last four bytes are a format number, not a pixel count)."""
+    return struct.unpack_from("<HH", raw, len(raw) - 12)
 
 
 def _render_table_slot(raw: bytes, dest: Path, max_px: int) -> bool:

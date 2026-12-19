@@ -354,7 +354,10 @@ class PhotoLibrary:
         table = self._thumbnail_table()
         if table is None or index is None or index < 0:
             return None
-        return TableSlot(table[0], int(index), table[1])
+        # Photos packs the slot number into the high 32 bits; the low bits name the format
+        # the picture was drawn in, which the slot itself doesn't need.
+        slot = int(index) >> 32 if int(index) >= 1 << 32 else int(index)
+        return TableSlot(table[0], slot, table[1])
 
     def _photo(self, row, cls=ContextPhoto, **more) -> ContextPhoto | None:
         uuid, created, offset, favorite, directory, filename, zone, camera, slot = row[:9]
