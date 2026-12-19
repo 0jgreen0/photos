@@ -107,8 +107,15 @@ function watchPictures() {
       const next = fresh.get(photo.id);
       if (!next || next.url === photo.url) continue;
       photo.url = next.url;
-      const img = document.querySelector(`#library .tile.lib[data-id="${CSS.escape(photo.id)}"] img`);
-      if (img) img.src = next.url;
+      const tile = document.querySelector(`#library .tile.lib[data-id="${CSS.escape(photo.id)}"]`);
+      if (!tile) continue;
+      const img = document.createElement("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.src = next.url;
+      const old = tile.querySelector("img, .nopic");
+      if (old) old.replaceWith(img); else tile.prepend(img);
     }
     P.libPending = (lib && lib.pending) || 0;
     watchPictures();
@@ -148,7 +155,7 @@ function renderLibrary() {
     const zones = dayZones(photos);
     html += `<section class="day" data-day="${key}" data-lib="${photos.length}">
       <h3 class="day-head"><span>${dayName(key)}</span><span class="dz${zones.moved ? " moved" : ""}" title="${esc(zones.title)}">${esc(zones.label)}</span><span class="n"></span></h3>
-      <div class="grid">${photos.map((p) => `<div class="tile lib${p.fav ? " fav" : ""}" data-t="${p.t}" data-i="${p.i}" data-id="${esc(p.id)}"><img src="${p.url}" alt="" loading="lazy" decoding="async"><span class="when">${clock(p.t)}</span></div>`).join("")}</div>
+      <div class="grid">${photos.map((p) => `<div class="tile lib${p.fav ? " fav" : ""}" data-t="${p.t}" data-i="${p.i}" data-id="${esc(p.id)}">${p.url ? `<img src="${p.url}" alt="" loading="lazy" decoding="async">` : `<div class="nopic"></div>`}<span class="when">${clock(p.t)}</span></div>`).join("")}</div>
     </section>`;
   }
   box.innerHTML = html;

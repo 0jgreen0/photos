@@ -123,6 +123,13 @@ const offsetZone = (seconds) => {
 
 const groupName = (g) => (g.o === null ? "No zone" : zoneShort(g.zone, g.from) || offsetName(g.o, g.from));
 
+/* A few pictures from a zone's photos — only those Photos gave a picture to, since a photo
+   with none would show as an empty box. */
+function zoneThumbs(photos) {
+  const shown = sample(photos.filter((p) => p.url), 4);
+  return shown.length ? shown.map((p) => `<img src="${p.url}" alt="" loading="lazy">`).join("") : `<span class="zrun-blank"></span>`;
+}
+
 /* The named zone a group is in: its own, or the one its bare offset stands for. */
 const placeOf = (g) => (g.zone && !isFixed(g.zone) ? g.zone : placeFor(g.o, g.from));
 
@@ -156,7 +163,7 @@ function renderZones() {
       const odd = stretch.mixed && k > 0 && g.o !== null;
       const editing = Z.editing && Z.editing[0] === n && Z.editing[1] === k;
       return `<div class="zgroup${odd ? " odd" : ""}">
-        <div class="zrun-thumbs">${sample(g.photos, 4).map((p) => `<img src="${p.url}" alt="" loading="lazy">`).join("")}</div>
+        <div class="zrun-thumbs">${zoneThumbs(g.photos)}</div>
         <div class="zrun-text">
           <div><b>${esc(groupName(g))}</b> <span class="muted">${g.o === null ? "" : g.zone && !isFixed(g.zone) ? esc(g.zone) : "place not recorded"}</span></div>
           <div class="muted">${plural(g.photos.length, "photo")}${g.cameras ? ` from ${esc(g.cameras)}` : ""} · ${longWhen(g.from)} – ${dayOf(g.from) === dayOf(g.to) ? clock(g.to) : longWhen(g.to)}</div>

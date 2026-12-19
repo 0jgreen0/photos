@@ -262,7 +262,7 @@ class ThumbnailServer:
     def __init__(self, size: int = DEFAULT_SIZE):
         self.size = size
         self.token = secrets.token_urlsafe(16)
-        self._paths: dict[str, Path | TableSlot] = {}
+        self._paths: dict[str, tuple[Path | TableSlot, TableSlot | None]] = {}
         self._lock = threading.Lock()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._make_handler())
         self._server.daemon_threads = True
@@ -273,18 +273,19 @@ class ThumbnailServer:
     def origin(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def register(self, src: Path | TableSlot) -> str:
+    def register(self, src: Path | TableSlot, fallback: TableSlot | None = None) -> str:
         """Admit one file (or table slot) to the allowlist and return the id the page
-        should ask for."""
+        should ask for. If `src` won't render, `fallback` (Photos' own small picture of the
+        same photo) is served instead, so a photo is shown rather than left blank."""
         if isinstance(src, Path):
             src = src.resolve()
-        key = hashlib.sha1(str(src).encode()).hexdigest()[:20]
+        key = hashlib.sha1(f"{src}|{fallback}".encode()).hexdigest()[:20]
         with self._lock:
-            self._paths[key] = src
+            self._paths[key] = (src, fallback)
         return key
 
-    def url_for(self, src: Path | TableSlot) -> str:
-        return f"{self.origin}/{self.token}/{self.register(src)}.jpg"
+    def url_for(self, src: Path | TableSlot, fallback: TableSlot | None = None) -> str:
+        return f"{self.origin}/{self.token}/{self.register(src, fallback)}.jpg"
 
     def shutdown(self) -> None:
         self._server.shutdown()
@@ -306,10 +307,11 @@ class ThumbnailServer:
                     self.send_error(404)
                     return
                 with server._lock:
-                    src = server._paths.get(parts[1].removesuffix(".jpg"))
-                if src is None:
+                    entry = server._paths.get(parts[1].removesuffix(".jpg"))
+                if entry is None:
                     self.send_error(404)
                     return
+                src, fallback = entry
 
                 # ?px= asks for a different size of the same registered file — it can't
                 # name anything new, so the allowlist still decides what is servable.
@@ -322,6 +324,8 @@ class ThumbnailServer:
                         pass
 
                 image = thumbnail(src, size)
+                if image is None and fallback is not None:
+                    image = thumbnail(fallback, size)
                 if image is None:
                     self.send_error(415, "could not render that image")
                     return

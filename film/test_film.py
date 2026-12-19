@@ -491,6 +491,39 @@ class TestInPhotos(unittest.TestCase):
         self.assertIn("U3", api._fetch_failed)
 
 
+class ThumbnailFallback(unittest.TestCase):
+    """A photo whose file won't render is shown with Photos' own picture of it, not left blank."""
+
+    def setUp(self):
+        from thumbs import ThumbnailServer
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bad = Path(self.tmp.name) / "broken.heic"
+        self.bad.write_bytes(b"not an image")
+        self.good = Path(self.tmp.name) / "good.jpg"
+        Image.new("RGB", (60, 40), (1, 2, 3)).save(self.good)
+        self.server = ThumbnailServer()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.tmp.cleanup()
+
+    def fetch(self, url):
+        from urllib.request import urlopen
+        with urlopen(url) as response:
+            return response.status, response.read()
+
+    def test_the_fallback_is_served_when_the_file_wont_render(self):
+        status, body = self.fetch(self.server.url_for(self.bad, fallback=self.good))
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"\xff\xd8"))      # a JPEG
+
+    def test_without_a_fallback_it_still_fails(self):
+        from urllib.error import HTTPError
+        with self.assertRaises(HTTPError) as caught:
+            self.fetch(self.server.url_for(self.bad))
+        self.assertEqual(caught.exception.code, 415)
+
+
 class WhichWayUp(unittest.TestCase):
     """macOS 27 stopped taking {} for Vision's options, and every check failed unseen."""
 

@@ -1128,13 +1128,19 @@ class Api:
                          "from iCloud at full size — they sharpen as they arrive.")
         return {
             "photos": [{"t": _iso(p.when),
-                        "url": self._server.url_for(pictures.get(p.uuid) or p.picture)
-                        if (pictures.get(p.uuid) or p.picture) else "",
+                        "url": self._picture_url(pictures.get(p.uuid) or p.picture, p.slot),
                         "fav": p.favorite, "id": p.uuid, "o": p.zone_offset, "cam": p.camera,
                         "z": timeline.library_zone(p.zone_name, p.zone_offset)} for p in shown],
             "message": " ".join(notes),
             "pending": len(wanted),
         }
+
+    def _picture_url(self, picture, slot) -> str:
+        """The URL for a photo's picture; "" if Photos has none at all. The table slot is the
+        fallback when the picture is a file that won't render."""
+        if picture is None:
+            return ""
+        return self._server.url_for(picture, fallback=None if picture is slot else slot)
 
     def _fetched_picture(self, uuid: str) -> Path | None:
         """The full-size original Photos has written out for a photo kept in iCloud, if any."""

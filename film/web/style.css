@@ -326,6 +326,10 @@ body.dragging .drop, body.dragging #rolls { outline: 2px dashed var(--film); out
   z-index: 1;
 }
 .tile.lib.focus { outline: 3px solid var(--muted); outline-offset: -3px; }
+/* A photo Photos has no picture for at all: a plain square, so it is still there to drop
+   frames beside, rather than a gap in the grid. */
+.tile.lib .nopic { width: 100%; height: 100%; background: var(--sunken); }
+.zrun-blank { display: inline-block; width: 34px; height: 34px; border-radius: 3px; background: var(--sunken); }
 
 /* A frame among the library photos: the whole scan on a dark well, inside an amber
    ring — never mistakable for a phone photo, and the time always showing, since it is
