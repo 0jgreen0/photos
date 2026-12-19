@@ -1,24 +1,20 @@
-/* Film — the time zones your library is in, for the stretch the rolls cover.
+/* Film — the time zones of the library photos from each roll's days, against that roll's
+   own zone.
 
-   A frame dropped beside a library photo takes that photo's zone, so a library photo in
-   the wrong zone sends frames the wrong way too — and the usual culprit, a camera that
-   Photos filed under this Mac's zone, is easy to miss in a grid of thumbnails. So on
-   arriving at Frames you see the zones laid end to end: where they change, which few
-   photos sit oddly in a zone of their own, and whether each roll's zone agrees with its
-   library. Any run of photos can be put in another zone from here, through Photos. */
+   A roll has one zone. Library photos from its days can sit in another — a trip, or a
+   camera still on home time — and a frame dropped beside a photo takes that photo's zone.
+   So for each roll: its zone, then only the zones the library shows that differ from it.
+   A box for each: ticked, the frames shot in that zone take it; unticked, they keep the
+   roll's zone. Any run of photos can be put in another zone from here, through Photos. */
 "use strict";
 
 const Z = {
-  stretches: [],
-  editing: null,                // [stretch, group] whose zone is being changed
+  sections: [],     // one per roll shown: {roll, rows, frames}
+  editing: null,    // "section.row" whose Photos form is open
   working: false,
 };
 
 const knownOffset = (p) => p.o !== null && p.o !== undefined;
-// A phone sets its zone from the network wherever it is; a camera keeps whatever its clock
-// was set to, and Photos files it under that. So where the two disagree, the phone is the
-// one to believe.
-const isPhone = (camera) => /iphone|ipad|pixel|galaxy|^sm-/i.test(camera || "");
 
 /* "NIKON D7100", or "iPhone 13 Pro and NIKON D7100" — what took a group's photos. */
 function camerasOf(photos) {
@@ -28,8 +24,8 @@ function camerasOf(photos) {
   return names.length > 2 ? `${names.slice(0, 2).join(", ")} and others` : names.join(" and ");
 }
 
-/* The best name for a group of photos at one offset: a place name says more than an
-   offset, since it knows about daylight saving. */
+/* The best name for photos at one offset: a place name says more than an offset, since it
+   knows about daylight saving. */
 function bestName(photos) {
   const names = new Map();
   for (const p of photos) if (p.z) names.set(p.z, (names.get(p.z) || 0) + 1);
@@ -37,89 +33,13 @@ function bestName(photos) {
   return ranked.length ? ranked[0][0] : "";
 }
 
-/* The library cut into stretches of days that share the same zones — so a week in Rome
-   is one stretch, the day you flew is the next, and a week where every day has photos
-   in two zones (a camera that never learnt where it was, among a phone that did) is one
-   stretch with two groups in it, rather than a hundred runs of a few photos each. */
-function zoneStretches() {
-  const days = [];
-  for (const p of P.lib) {
-    const key = dayOf(p.t);
-    let day = days[days.length - 1];
-    if (!day || day.key !== key) { day = { key, groups: new Map() }; days.push(day); }
-    const o = knownOffset(p) ? p.o : null;
-    if (!day.groups.has(o)) day.groups.set(o, []);
-    day.groups.get(o).push(p);
-  }
-  const signature = (day) => [...day.groups.keys()].filter((o) => o !== null).sort((a, b) => a - b).join(",");
-  const stretches = [];
-  for (const day of days) {
-    const last = stretches[stretches.length - 1];
-    const sig = signature(day);
-    // A day with no zone at all says nothing either way: it joins the stretch it is in.
-    if (last && (last.sig === sig || !sig)) { last.days.push(day); continue; }
-    stretches.push({ sig, days: [day] });
-  }
-  for (const stretch of stretches) {
-    const groups = new Map();
-    for (const day of stretch.days) {
-      for (const [o, photos] of day.groups) {
-        if (!groups.has(o)) groups.set(o, []);
-        groups.get(o).push(...photos);
-      }
-    }
-    const made = [...groups.entries()].map(([o, photos]) => ({
-      o, photos, zone: bestName(photos), from: photos[0].t, to: photos[photos.length - 1].t,
-      phones: photos.filter((p) => isPhone(p.cam)).length, cameras: camerasOf(photos),
-    }));
-    // The group to measure the others against: the one the phones are in, or failing
-    // that the biggest. It goes first.
-    const known = made.filter((g) => g.o !== null);
-    const main = known.sort((a, b) => b.phones - a.phones || b.photos.length - a.photos.length)[0] || made[0];
-    stretch.groups = [main, ...made.filter((g) => g !== main)
-      .sort((a, b) => (a.o === null) - (b.o === null) || b.photos.length - a.photos.length)];
-    stretch.main = main;
-    stretch.from = stretch.days[0].key;
-    stretch.to = stretch.days[stretch.days.length - 1].key;
-    stretch.count = stretch.groups.reduce((n, g) => n + g.photos.length, 0);
-    const offsets = stretch.groups.filter((g) => g.o !== null);
-    // Two offsets under one place name is a clock change for daylight saving, not a mix.
-    stretch.mixed = offsets.length > 1 && new Set(offsets.map((g) => placeOf(g) || g.o)).size > 1;
-  }
-  stretches.forEach((stretch, n) => {
-    const before = stretches[n - 1];
-    if (!before) return;
-    const a = before.main, b = stretch.main;
-    stretch.dst = a.o !== b.o && placeOf(a) && placeOf(a) === placeOf(b);
-    stretch.moved = a.o !== b.o && !stretch.dst;
-  });
-  return stretches;
-}
-
-/* Each roll's own zone against the library from its days. */
-function rollChecks() {
-  const checks = [];
-  for (const roll of P.rolls.values()) {
-    if (!roll.start || !roll.end || !roll.zone) continue;
-    const from = toT(`${roll.start}T00:00:00`), to = toT(`${roll.end}T23:59:59`);
-    const offsets = new Map(), names = new Map();
-    for (const p of P.lib) {
-      if (p.t < from || p.t > to || !knownOffset(p)) continue;
-      offsets.set(p.o, (offsets.get(p.o) || 0) + 1);
-      if (p.z && !isFixed(p.z)) names.set(p.o, p.z);
-    }
-    if (!offsets.size) continue;
-    const [common] = [...offsets.entries()].sort((a, b) => b[1] - a[1]);
-    const mine = offsetOf(roll.zone, toT(`${roll.start}T12:00:00`));
-    checks.push({ roll, agrees: mine === common[0], libraryZone: names.get(common[0]) || placeFor(common[0], from) || offsetZone(common[0]) });
-  }
-  return checks;
-}
-
 const offsetZone = (seconds) => {
   const sign = seconds < 0 ? "-" : "+", a = Math.abs(seconds);
   return `${sign}${String(Math.floor(a / 3600)).padStart(2, "0")}:${String(Math.round((a % 3600) / 60)).padStart(2, "0")}`;
 };
+
+/* The named zone a row is in: its own, or the one its bare offset stands for. */
+const placeOf = (g) => (g.zone && !isFixed(g.zone) ? g.zone : placeFor(g.o, g.from));
 
 const groupName = (g) => (g.o === null ? "No zone" : zoneShort(g.zone, g.from) || offsetName(g.o, g.from));
 
@@ -130,8 +50,60 @@ function zoneThumbs(photos) {
   return shown.length ? shown.map((p) => `<img src="${p.url}" alt="" loading="lazy">`).join("") : `<span class="zrun-blank"></span>`;
 }
 
-/* The named zone a group is in: its own, or the one its bare offset stands for. */
-const placeOf = (g) => (g.zone && !isFixed(g.zone) ? g.zone : placeFor(g.o, g.from));
+/* A few photos spread across a group, so a glance shows what it was. */
+function sample(photos, n) {
+  if (photos.length <= n) return photos;
+  return Array.from({ length: n }, (_, k) => photos[Math.round((k * (photos.length - 1)) / (n - 1))]);
+}
+
+/* The zones the library shows on a roll's days other than the roll's own: one row each,
+   earliest first. */
+function zoneRows(roll) {
+  const from = toT(`${roll.start}T00:00:00`), to = toT(`${roll.end}T23:59:59`);
+  const mine = offsetOf(roll.zone, toT(`${roll.start}T12:00:00`));
+  const byOffset = new Map();
+  for (const p of P.lib) {
+    if (p.t < from || p.t > to || !knownOffset(p) || p.o === mine) continue;
+    if (!byOffset.has(p.o)) byOffset.set(p.o, []);
+    byOffset.get(p.o).push(p);
+  }
+  return [...byOffset.entries()].map(([o, photos]) => {
+    const row = { o, photos, zone: bestName(photos), from: photos[0].t, to: photos[photos.length - 1].t, cameras: camerasOf(photos) };
+    row.name = placeOf(row) || offsetZone(o);
+    return row;
+  }).sort((a, b) => a.from - b.from);
+}
+
+/* The library photo nearest in time to a moment, among those that have a zone. */
+function nearest(known, t) {
+  let lo = 0, hi = known.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (known[mid].t < t) lo = mid + 1; else hi = mid;
+  }
+  const after = known[lo], before = known[lo - 1];
+  if (!after) return before;
+  if (!before) return after;
+  return t - before.t <= after.t - t ? before : after;
+}
+
+/* The placed frames of a roll, grouped by the zone of the library photo nearest each one —
+   the frames a row's box decides. Unplaced frames have no time, so they are left out. */
+function framesByOffset(roll) {
+  const known = P.lib.filter(knownOffset);
+  const byOffset = new Map();
+  if (!known.length) return byOffset;
+  for (const f of P.frames) {
+    if (f.roll !== roll.id || f.t === null || f.t === undefined) continue;
+    const photo = nearest(known, f.t);
+    if (!byOffset.has(photo.o)) byOffset.set(photo.o, []);
+    byOffset.get(photo.o).push(f);
+  }
+  return byOffset;
+}
+
+/* Ticked when every placed frame there already takes that zone. */
+const ticked = (frames, o) => frames.length > 0 && frames.every((f) => f.zone && offsetOf(f.zone, f.t) === o);
 
 function showZones(arriving = false) {
   if (screen !== "frames") return;
@@ -139,7 +111,6 @@ function showZones(arriving = false) {
     if (!arriving) toast("No library photos from these dates, so no zones to show.");
     return;
   }
-  Z.stretches = zoneStretches();
   Z.editing = null;
   renderZones();
   if (!$("zones").open) $("zones").showModal();
@@ -147,77 +118,51 @@ function showZones(arriving = false) {
 
 function renderZones() {
   const first = P.lib[0].t, last = P.lib[P.lib.length - 1].t;
-  const moves = Z.stretches.filter((s) => s.moved).length, mixed = Z.stretches.filter((s) => s.mixed).length;
-  $("zonesTitle").textContent = `Time zones in your library, ${shortDay(first)} – ${shortDay(last)}`;
-  const lead = moves || mixed
-    ? [moves ? `The zone changes ${moves === 1 ? "once" : `${moves} times`}` : "",
-       mixed ? `${mixed === 1 ? "one stretch has" : `${mixed} stretches have`} photos in more than one zone at once` : ""]
-        .filter(Boolean).join(", and ") + "."
-    : `All in one zone${Z.stretches[0].main.zone ? ` — ${esc(groupName(Z.stretches[0].main))}` : ""}.`;
-
-  const rows = Z.stretches.map((stretch, n) => {
-    const days = stretch.from === stretch.to ? dayName(stretch.from) : `${dayName(stretch.from)} – ${dayName(stretch.to)}`;
-    const note = stretch.moved ? `Changed from ${esc(groupName(Z.stretches[n - 1].main))}.`
-      : stretch.dst ? "Clocks changed for daylight saving — same zone." : "";
-    const groups = stretch.groups.map((g, k) => {
-      const odd = stretch.mixed && k > 0 && g.o !== null;
-      const editing = Z.editing && Z.editing[0] === n && Z.editing[1] === k;
-      return `<div class="zgroup${odd ? " odd" : ""}">
-        <div class="zrun-thumbs">${zoneThumbs(g.photos)}</div>
-        <div class="zrun-text">
-          <div><b>${esc(groupName(g))}</b> <span class="muted">${g.o === null ? "" : g.zone && !isFixed(g.zone) ? esc(g.zone) : "place not recorded"}</span></div>
-          <div class="muted">${plural(g.photos.length, "photo")}${g.cameras ? ` from ${esc(g.cameras)}` : ""} · ${longWhen(g.from)} – ${dayOf(g.from) === dayOf(g.to) ? clock(g.to) : longWhen(g.to)}</div>
-          ${odd ? `<div class="zrun-note">${oddNote(g, stretch.main)}</div>` : ""}
-        </div>
-        ${editing ? "" : `<button class="ghost" data-edit="${n}.${k}" ${Z.working ? "disabled" : ""}>Change…</button>`}
-        ${editing ? zoneEditor(stretch, g, n, k) : ""}
-      </div>`;
-    }).join("");
-    return `<div class="zrun${stretch.moved || stretch.mixed ? " flagged" : ""}">
-      <div class="zrun-head"><b>${days}</b>${note ? ` <span class="zrun-note">${note}</span>` : ""}</div>
-      ${groups}
-    </div>`;
-  }).join("");
-
-  const checks = rollChecks().map(({ roll, agrees, libraryZone }) => agrees
-    ? `<li><b>${esc(roll.name)}</b> is set to ${esc(zoneLong(roll.zone, toT(`${roll.start}T12:00:00`)))} — the same as your library those days.</li>`
-    : `<li class="disagrees"><b>${esc(roll.name)}</b> is set to ${esc(zoneLong(roll.zone, toT(`${roll.start}T12:00:00`)))}, but most of your library those days is in ${esc(zoneLong(libraryZone))}.
-         <button class="link" data-roll-zone="${esc(roll.id)}" data-zone="${esc(libraryZone)}">Use ${esc(zoneShort(libraryZone))} for the roll</button></li>`).join("");
-
-  $("zonesBody").innerHTML = `<p>${lead} Frames you drop beside a photo take its zone, so it's worth putting right here first.</p>
-    <div class="zruns">${rows}</div>
-    ${checks ? `<ul class="zchecks">${checks}</ul>` : ""}
-    <p class="muted">Press <kbd>Z</kbd> on selected frames to set theirs by hand. <b>Zones</b> at the top brings this back.</p>`;
+  $("zonesTitle").textContent = `Time zones, ${shortDay(first)} – ${shortDay(last)}`;
+  const rolls = [...P.rolls.values()].filter((roll) => roll.start && roll.end && roll.zone);
+  Z.sections = rolls.map((roll) => ({ roll, rows: zoneRows(roll), frames: framesByOffset(roll) }));
+  const body = Z.sections.map((section, s) => sectionHtml(section, s)).join("");
+  $("zonesBody").innerHTML = body || `<p class="muted">No library photos from these dates.</p>`;
   $("zonesDone").disabled = Z.working;
 }
 
-/* Why a group in a mixed stretch is the odd one out. */
-function oddNote(group, main) {
-  const where = esc(groupName(main));
-  if (main.phones && group.phones < group.photos.length / 2) {
-    return `Your phone${main.phones === 1 ? " was" : "s were"} in ${where} these days. ${esc(group.cameras || "A camera")} keeps the zone its clock was set to — usually home.`;
+function sectionHtml({ roll, rows }, s) {
+  const head = `<div class="zroll-head"><b>${esc(roll.name)}</b> is set to <b>${esc(zoneLong(roll.zone, toT(`${roll.start}T12:00:00`)))}</b></div>`;
+  if (!rows.length) {
+    const from = toT(`${roll.start}T00:00:00`), to = toT(`${roll.end}T23:59:59`);
+    const any = P.lib.some((p) => p.t >= from && p.t <= to);
+    return `<section class="zroll">${head}<p class="muted">${any ? "The library is all in that zone for these days." : "No library photos from these days."}</p></section>`;
   }
-  return `Mixed in among photos in ${where} — often a camera, or someone else's photos, filed under the wrong zone.`;
+  const items = rows.map((row, i) => rowHtml(Z.sections[s], row, s, i)).join("");
+  return `<section class="zroll">${head}${items}
+    <p class="muted zroll-explain">Ticked, the frames shot in that zone take it. Unticked, they keep the roll's zone.</p></section>`;
 }
 
-/* A few photos spread across a group, so a glance shows what it was. */
-function sample(photos, n) {
-  if (photos.length <= n) return photos;
-  return Array.from({ length: n }, (_, k) => photos[Math.round((k * (photos.length - 1)) / (n - 1))]);
+function rowHtml(section, row, s, i) {
+  const placed = section.frames.get(row.o) || [];
+  const on = ticked(placed, row.o);
+  const when = `${longWhen(row.from)} – ${dayOf(row.from) === dayOf(row.to) ? clock(row.to) : longWhen(row.to)}`;
+  const note = placed.length ? "" : " · no frames placed beside it yet";
+  const editing = Z.editing === `${s}.${i}`;
+  return `<div class="zrow">
+    <label class="zrow-check">
+      <input type="checkbox" data-tick="${s}.${i}" ${on ? "checked" : ""} ${!placed.length || Z.working ? "disabled" : ""}>
+      <span><b>${esc(groupName(row))}</b> <span class="muted">${plural(row.photos.length, "photo")} · ${when}${note}</span></span>
+    </label>
+    <div class="zrun-thumbs">${zoneThumbs(row.photos)}</div>
+    ${editing ? "" : `<button class="ghost" data-change="${s}.${i}" ${Z.working ? "disabled" : ""}>Change in Photos…</button>`}
+    ${editing ? zoneEditor(row, s, i, section.roll) : ""}
+  </div>`;
 }
 
-function zoneEditor(stretch, group, n, k) {
-  // Photos mixed in among others most likely belong in the others' zone; otherwise the
-  // rolls' zone is the likely answer.
-  const rollZone = ([...P.rolls.values()][0] || {}).zone || "";
-  const suggestion = stretch.mixed && group !== stretch.main ? placeOf(stretch.main) || offsetZone(stretch.main.o) : rollZone;
-  return `<form class="zedit" data-form="${n}.${k}">
-    <label class="field zone"><span>Put these ${plural(group.photos.length, "photo")} in</span>
-      <input name="zone" list="zoneNames" value="${esc(suggestion)}" spellcheck="false" autocomplete="off"></label>
+function zoneEditor(row, s, i, roll) {
+  return `<form class="zedit" data-form="${s}.${i}">
+    <label class="field zone"><span>Put these ${plural(row.photos.length, "photo")} in</span>
+      <input name="zone" list="zoneNames" value="${esc(roll.zone)}" spellcheck="false" autocomplete="off"></label>
     <label class="choice"><input type="radio" name="keep" value="moment" checked>
-      <span><b>Keep the moment</b> — the clock moves to match, as Get Info in Photos does. For a camera still on home time. <span class="zexample" data-keep="moment"></span></span></label>
+      <span><b>Keep the moment</b> — the clock moves to match, as Get Info in Photos does. <span class="zexample" data-keep="moment"></span></span></label>
     <label class="choice"><input type="radio" name="keep" value="clock">
-      <span><b>Keep the clock time</b> — only the zone changes. For a camera set to local time but filed under the wrong zone. <span class="zexample" data-keep="clock"></span></span></label>
+      <span><b>Keep the clock time</b> — only the zone changes. <span class="zexample" data-keep="clock"></span></span></label>
     <div class="zedit-actions">
       <span class="zedit-status muted"></span>
       <button type="button" class="ghost" data-cancel>Cancel</button>
@@ -226,26 +171,37 @@ function zoneEditor(stretch, group, n, k) {
   </form>`;
 }
 
-/* What either choice would do to the group's first photo, for the zone typed. */
+/* Ticking or unticking a row sets the frames it decides to that zone, or back to the roll's. */
+function setTicked(section, row, on) {
+  snapshot();
+  for (const f of section.frames.get(row.o) || []) {
+    f.zone = on ? (normalZone(row.name) || row.name) : "";
+    f.zoneFrom = null;
+  }
+  changed();
+  renderZones();
+}
+
+/* What either choice would do to the row's first photo, for the zone typed. */
 function showExamples(form) {
-  const [n, k] = form.dataset.form.split(".").map(Number);
-  const group = Z.stretches[n].groups[k];
-  const first = group.photos[0];
+  const [s, i] = form.dataset.form.split(".").map(Number);
+  const row = Z.sections[s].rows[i];
+  const first = row.photos[0];
   const zone = normalZone(form.elements.zone.value);
   const examples = form.querySelectorAll(".zexample");
-  if (!zone || first.o === null || first.o === undefined) { examples.forEach((el) => { el.textContent = ""; }); return; }
+  if (!zone || !knownOffset(first)) { examples.forEach((el) => { el.textContent = ""; }); return; }
   const instant = first.t - first.o;
   const moved = instant + offsetOf(zone, instant + (offsetOf(zone, instant) || 0));
   const name = zoneShort(zone, first.t);
   for (const el of examples) {
     el.textContent = el.dataset.keep === "moment"
-      ? `The first, ${clock(first.t)} ${groupName(group)}, becomes ${clock(moved)} ${name}${dayOf(moved) !== dayOf(first.t) ? ` on ${shortDay(moved)}` : ""}.`
+      ? `The first, ${clock(first.t)} ${groupName(row)}, becomes ${clock(moved)} ${name}${dayOf(moved) !== dayOf(first.t) ? ` on ${shortDay(moved)}` : ""}.`
       : `The first stays ${clock(first.t)}, in ${name}.`;
   }
 }
 
-async function changeGroup(n, k, form) {
-  const group = Z.stretches[n].groups[k];
+async function changeRow(s, i, form) {
+  const row = Z.sections[s].rows[i];
   const zone = normalZone(form.elements.zone.value);
   const status = form.querySelector(".zedit-status");
   if (!zone) { status.textContent = "That isn't a time zone — try Europe/Rome, or +02:00."; return; }
@@ -253,18 +209,17 @@ async function changeGroup(n, k, form) {
   Z.working = true;
   form.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
   $("zonesDone").disabled = true;
-  $("zonesBody").querySelectorAll("[data-edit]").forEach((el) => { el.disabled = true; });
+  $("zonesBody").querySelectorAll("[data-change]").forEach((el) => { el.disabled = true; });
   status.classList.remove("failed");
-  status.textContent = `Changing ${plural(group.photos.length, "photo")} in Photos${group.photos.length > 100 ? " — this can take a minute or two" : ""}…`;
-  const ids = group.photos.map((p) => p.id);
+  status.textContent = `Changing ${plural(row.photos.length, "photo")} in Photos${row.photos.length > 100 ? " — this can take a minute or two" : ""}…`;
+  const ids = row.photos.map((p) => p.id);
   const answer = await ask("change_library_zone", ids, zone, keepClock);
   Z.working = false;
   if (!answer || !answer.ok) {
     const why = ((answer && answer.problems) || ["Photos didn't make the change."]).join("\n");
-    // Some went through: show the groups as they are now.
+    // Some went through: show the zones as they are now.
     if (answer && answer.changed) {
       await reloadLibrary();
-      Z.stretches = zoneStretches();
       Z.editing = null;
       renderZones();
       return toast(why);
@@ -272,7 +227,7 @@ async function changeGroup(n, k, form) {
     // Otherwise the form stays as it was filled in, to try again.
     form.querySelectorAll("button, input").forEach((el) => { el.disabled = false; });
     $("zonesDone").disabled = false;
-    $("zonesBody").querySelectorAll("[data-edit]").forEach((el) => { el.disabled = false; });
+    $("zonesBody").querySelectorAll("[data-change]").forEach((el) => { el.disabled = false; });
     status.classList.add("failed");
     status.textContent = why;
     return;
@@ -281,10 +236,9 @@ async function changeGroup(n, k, form) {
   const changedIds = new Set(ids);
   for (const f of P.frames) if (f.zoneFrom && changedIds.has(f.zoneFrom)) f.zone = answer.zone;
   await reloadLibrary();
-  Z.stretches = zoneStretches();
   Z.editing = null;
   renderZones();
-  toast(`${plural(ids.length, "photo")} now in ${zoneLong(answer.zone, group.from)}.`);
+  toast(`${plural(ids.length, "photo")} now in ${zoneLong(answer.zone, row.from)}.`);
 }
 
 async function reloadLibrary() {
@@ -296,30 +250,25 @@ async function reloadLibrary() {
   $("library").scrollTop = keep;
 }
 
-async function useZoneForRoll(rollId, zone) {
-  const state = await ask("set_field", rollId, "zone", zone);
-  if (state) applyState(state);
-  const roll = P.rolls.get(rollId);
-  if (roll) roll.zone = normalZone(zone) || zone;
-  changed(false);
-  renderZones();
-}
-
 function wireZones() {
   $("zonesOpen").addEventListener("click", () => showZones(false));
   $("zones").addEventListener("cancel", (event) => { if (Z.working) event.preventDefault(); });
+  $("zonesBody").addEventListener("change", (event) => {
+    const box = event.target.closest("[data-tick]");
+    if (!box) return;
+    const [s, i] = box.dataset.tick.split(".").map(Number);
+    setTicked(Z.sections[s], Z.sections[s].rows[i], box.checked);
+  });
   $("zonesBody").addEventListener("click", (event) => {
-    const edit = event.target.closest("[data-edit]");
-    if (edit) {
-      Z.editing = edit.dataset.edit.split(".").map(Number);
+    const change = event.target.closest("[data-change]");
+    if (change) {
+      Z.editing = change.dataset.change;
       renderZones();
       const input = $("zonesBody").querySelector(".zedit input[name=zone]");
       if (input) { showExamples(input.form); input.select(); }
       return;
     }
-    if (event.target.closest("[data-cancel]")) { Z.editing = null; return renderZones(); }
-    const rollZone = event.target.closest("[data-roll-zone]");
-    if (rollZone) return useZoneForRoll(rollZone.dataset.rollZone, rollZone.dataset.zone);
+    if (event.target.closest("[data-cancel]")) { Z.editing = null; renderZones(); }
   });
   $("zonesBody").addEventListener("input", (event) => {
     const form = event.target.closest("[data-form]");
@@ -336,7 +285,7 @@ function wireZones() {
     const form = event.target.closest("[data-form]");
     if (!form) return;
     event.preventDefault();
-    const [n, k] = form.dataset.form.split(".").map(Number);
-    changeGroup(n, k, form);
+    const [s, i] = form.dataset.form.split(".").map(Number);
+    changeRow(s, i, form);
   });
 }
