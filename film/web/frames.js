@@ -87,6 +87,32 @@ async function loadLibrary(start, end) {
   P.lib = ((lib && lib.photos) || []).map((p, i) => ({ t: toT(p.t), url: p.url, fav: p.fav, id: p.id, z: p.z || "", o: p.o, cam: p.cam || "", i }));
   P.libMessage = (lib && lib.message) || "";
   P.libSpan = [start, end];
+  P.libPending = (lib && lib.pending) || 0;
+  watchPictures();
+}
+
+/* Photos kept only in iCloud arrive at full size a few at a time. Ask again every few
+   seconds while any are pending, and swap each picture in as it lands. Stops when the
+   dates change, since the page will have been reloaded for those. */
+let pictureTimer = null;
+function watchPictures() {
+  clearTimeout(pictureTimer);
+  if (!P.libPending) return;
+  const [start, end] = P.libSpan;
+  pictureTimer = setTimeout(async () => {
+    const lib = await ask("library", start, end);
+    if (!P.libSpan || P.libSpan[0] !== start || P.libSpan[1] !== end) return;
+    const fresh = new Map(((lib && lib.photos) || []).map((p) => [p.id, p]));
+    for (const photo of P.lib) {
+      const next = fresh.get(photo.id);
+      if (!next || next.url === photo.url) continue;
+      photo.url = next.url;
+      const img = document.querySelector(`#library .tile.lib[data-id="${CSS.escape(photo.id)}"] img`);
+      if (img) img.src = next.url;
+    }
+    P.libPending = (lib && lib.pending) || 0;
+    watchPictures();
+  }, 4000);
 }
 
 /* ── the film strip ── */
@@ -122,7 +148,7 @@ function renderLibrary() {
     const zones = dayZones(photos);
     html += `<section class="day" data-day="${key}" data-lib="${photos.length}">
       <h3 class="day-head"><span>${dayName(key)}</span><span class="dz${zones.moved ? " moved" : ""}" title="${esc(zones.title)}">${esc(zones.label)}</span><span class="n"></span></h3>
-      <div class="grid">${photos.map((p) => `<div class="tile lib${p.fav ? " fav" : ""}" data-t="${p.t}" data-i="${p.i}"><img src="${p.url}" alt="" loading="lazy" decoding="async"><span class="when">${clock(p.t)}</span></div>`).join("")}</div>
+      <div class="grid">${photos.map((p) => `<div class="tile lib${p.fav ? " fav" : ""}" data-t="${p.t}" data-i="${p.i}" data-id="${esc(p.id)}"><img src="${p.url}" alt="" loading="lazy" decoding="async"><span class="when">${clock(p.t)}</span></div>`).join("")}</div>
     </section>`;
   }
   box.innerHTML = html;

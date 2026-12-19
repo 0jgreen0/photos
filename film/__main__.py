@@ -82,6 +82,10 @@ EXIF_FMT = "%Y:%m:%d %H:%M:%S"
 # More than this and the library pane would be a slow page for nobody's benefit — a span
 # that long is a typo in the dates, not a trip.
 MOST_LIBRARY_PHOTOS = 15000
+# Full-size originals of photos Photos keeps only in iCloud, one folder a photo, fetched by
+# Photos a few at a time. Until one lands the library shows Photos' small thumbnail for it.
+ICLOUD_CACHE = Path.home() / ".cache" / "import_film" / "icloud"
+ICLOUD_BATCH = 25
 # Where the copies that replace scans in Photos go, besides the albums the scans were in.
 ADJUSTED_ALBUM = "Utility/Adjusted Film"
 # Where scans that have been replaced go if they can't be deleted — Photos asked and you
@@ -277,10 +281,16 @@ NO_ALBUM = "your library"
 class Api:
     """Everything the page can ask for. Each method returns plain JSON-able data."""
 
-    def __init__(self, store: Store | None = None, library: PhotoLibrary | None = None):
+    def __init__(self, store: Store | None = None, library: PhotoLibrary | None = None,
+                 fetch_dir: Path | None = None):
         self._exiftool = engine.require_exiftool()
         self._server = ThumbnailServer()
         self._store = store or Store()
+        self._fetch_dir = fetch_dir or ICLOUD_CACHE
+        self._fetcher = ThreadPoolExecutor(max_workers=1)     # one export at a time, in Photos
+        self._fetch_queued: set[str] = set()     # iCloud-only photos waiting on, or in, a fetch
+        self._fetch_failed: set[str] = set()     # Photos gave nothing; not tried again this run
+        self._fetch_lock = threading.Lock()
         self._rolls: list[Roll] = []
         self._next_id = 0
         self._lock = threading.RLock()
@@ -1102,12 +1112,66 @@ class Api:
             shown = shown[:MOST_LIBRARY_PHOTOS]
         if self._library.stale:
             notes.append("Read from Photos' last saved copy — recent changes may not show.")
+        # Photos kept only in iCloud have no file here: use one fetched from Photos if it has
+        # landed, else ask for it (in the background) and show Photos' thumbnail meanwhile.
+        pictures, wanted = {}, []
+        for p in shown:
+            if p.thumb is None and p.original is None:
+                fetched = self._fetched_picture(p.uuid)
+                if fetched:
+                    pictures[p.uuid] = fetched
+                elif p.uuid not in self._fetch_failed:
+                    wanted.append(p.uuid)
+        self._want_from_icloud(wanted)
+        if wanted:
+            notes.append(f"Fetching {len(wanted):,} photo{'s' if len(wanted) != 1 else ''} "
+                         "from iCloud at full size — they sharpen as they arrive.")
         return {
-            "photos": [{"t": _iso(p.when), "url": self._server.url_for(p.picture) if p.picture else "",
+            "photos": [{"t": _iso(p.when),
+                        "url": self._server.url_for(pictures.get(p.uuid) or p.picture)
+                        if (pictures.get(p.uuid) or p.picture) else "",
                         "fav": p.favorite, "id": p.uuid, "o": p.zone_offset, "cam": p.camera,
                         "z": timeline.library_zone(p.zone_name, p.zone_offset)} for p in shown],
             "message": " ".join(notes),
+            "pending": len(wanted),
         }
+
+    def _fetched_picture(self, uuid: str) -> Path | None:
+        """The full-size original Photos has written out for a photo kept in iCloud, if any."""
+        folder = self._fetch_dir / uuid
+        if not folder.is_dir():
+            return None
+        for entry in sorted(folder.iterdir()):
+            if entry.is_file() and entry.stat().st_size:
+                return entry
+        return None
+
+    def _want_from_icloud(self, uuids: list[str]) -> None:
+        """Queue a background fetch for those not already queued or given up on."""
+        with self._fetch_lock:
+            new = [u for u in uuids if u not in self._fetch_queued and u not in self._fetch_failed]
+            self._fetch_queued.update(new)
+        if new:
+            self._fetcher.submit(self._fetch_from_icloud, new)
+
+    def _fetch_from_icloud(self, uuids: list[str]) -> None:
+        """Have Photos write out the originals of these, ICLOUD_BATCH at a time, into a folder
+        each. Photos downloads them from iCloud first, which is slow, so the page is told
+        to ask again rather than being held up."""
+        for start in range(0, len(uuids), ICLOUD_BATCH):
+            batch = uuids[start:start + ICLOUD_BATCH]
+            folders = {uuid: self._fetch_dir / uuid for uuid in batch}
+            for folder in folders.values():
+                folder.mkdir(parents=True, exist_ok=True)
+            try:
+                photos_app.export_originals(folders)
+            except Exception as exc:       # Photos refused, or AppleScript timed out
+                print(f"Couldn't fetch {len(batch)} photos from iCloud: {exc}", file=sys.stderr)
+            with self._fetch_lock:
+                for uuid in batch:
+                    self._fetch_queued.discard(uuid)
+                    if self._fetched_picture(uuid) is None:
+                        self._fetch_failed.add(uuid)
 
     def _take_places(self, places: dict | None) -> None:
         """Adopt the page's placements: {frame id: [iso | null, pinned, locked, zone] |
@@ -1800,6 +1864,7 @@ def main() -> int:
     window.events.loaded += ready
     webview.start(gui="cocoa", debug=bool(os.environ.get("IMPORT_FILM_DEBUG")))
     api._warmers.shutdown(wait=False, cancel_futures=True)
+    api._fetcher.shutdown(wait=False, cancel_futures=True)
     api._server.shutdown()
     return 0
 

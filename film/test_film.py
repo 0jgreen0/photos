@@ -260,6 +260,7 @@ class TestInPhotos(unittest.TestCase):
         self.store = Store(Path(self.tmp.name) / "app", legacy=None)
         self.library = FakeLibrary(Path(self.tmp.name))
         self.calls = []
+        self.apis = []
         self.files = {}                            # what each new copy's file said
         self.saved = {name: getattr(photos_app, name) for name in self.PATCHED}
         self.saved_sleep = film.clock.sleep
@@ -313,10 +314,15 @@ class TestInPhotos(unittest.TestCase):
         for name, value in self.saved.items():
             setattr(photos_app, name, value)
         film.clock.sleep = self.saved_sleep
+        for api in self.apis:                       # a background fetch must not outlive its folder
+            api._fetcher.shutdown(wait=True, cancel_futures=True)
         self.tmp.cleanup()
 
     def api(self):
-        return film.Api(store=self.store, library=self.library)
+        api = film.Api(store=self.store, library=self.library,
+                       fetch_dir=Path(self.tmp.name) / "icloud")
+        self.apis.append(api)
+        return api
 
     def opened(self, api):
         """The renamed roll — four scans, order lost, one dated by hand — open, with gear."""
@@ -455,6 +461,34 @@ class TestInPhotos(unittest.TestCase):
         shown = {p["id"] for p in api.library("2026-08-01", "2026-08-30")["photos"]}
         self.assertFalse(shown & {"U0", "U1", "U2", "U3"})
         self.assertTrue({"L1", "L2", "L3"} <= shown)
+
+    def test_icloud_only_photos_are_fetched_at_full_size(self):
+        self.library.between = lambda start, end, limit=None: list(self.library.items)
+        api = self.api()
+        first = api.library("2026-08-01", "2026-08-30")
+        self.assertGreater(first["pending"], 0)      # every item here has no file on this Mac
+        api._fetcher.shutdown(wait=True)             # let the background fetch finish
+        self.assertIn(["export", sorted(p.uuid for p in self.library.items)], self.calls)
+        self.assertEqual(api._fetched_picture("U3").parent.name, "U3")
+        again = api.library("2026-08-01", "2026-08-30")
+        self.assertEqual(again["pending"], 0)
+        self.assertNotIn("from iCloud", again["message"])
+
+    def test_a_photo_photos_wont_give_up_is_not_asked_for_again(self):
+        self.library.between = lambda start, end, limit=None: list(self.library.items)
+
+        def refuse(wanted):
+            raise RuntimeError("Photos is busy")
+        photos_app.export_originals = refuse
+        api = self.api()
+        first = api.library("2026-08-01", "2026-08-30")
+        api._fetcher.shutdown(wait=True)
+        self.assertGreater(first["pending"], 0)
+        self.assertIsNone(api._fetched_picture("U3"))
+        # Given up on: no new fetch is queued (the pool is shut, so queuing would raise).
+        again = api.library("2026-08-01", "2026-08-30")
+        self.assertEqual(again["pending"], 0)
+        self.assertIn("U3", api._fetch_failed)
 
 
 class WhichWayUp(unittest.TestCase):
